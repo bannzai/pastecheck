@@ -13,31 +13,29 @@
 
 ## Verification
 
-Builds, tests, checking app screens, and checking the public site are done **on external machines, not on this machine** (this repository is public, so GitHub-hosted macOS runners are free, and it avoids load on the local Mac). The only things allowed to run locally are `make test` (the tests of a small SwiftPM package) and checking the Makefile with `make -n`; do not run `xcodebuild build` / `xcodebuild test` / `make build-macos` / `make macos` locally.
+Which machine runs builds, tests, app screen checks, and browser checks is not decided in this repository; follow the user settings (`~/.claude/CLAUDE.md`, the section of the verify skill on where to run each check `~/.claude/skills/verify/SKILL.md`, Phase 1 of the macos-simtunnel skill `~/.claude/skills/macos-simtunnel/SKILL.md`, and the local / remote section of the agent-browser skill `~/.claude/skills/agent-browser/SKILL.md`). Below are only this repository's own entry points.
 
-| Command | What it does | Where it runs |
+| Command | What it does | Notes |
 | --- | --- | --- |
-| `make build-macos` | Builds the macOS app (`-derivedDataPath tmp/DerivedData`) | The PR's CI (`.github/workflows/ci.yml`, `macos-26` runner). Push and watch the result with `gh pr checks <PR number> --watch`. For failures, read the log with `gh run view <run ID> --log-failed` |
-| `make test` | Unit tests of `PasteCheckCore` (`swift test`). The pure logic of the detection rules lives here | CI. Also fine locally (finishes in seconds) |
-| `make macos` | Installs a Release build to `/Applications/PasteCheck.app` | Only when the user uses it day to day on their own machine |
+| `make build-macos` | Builds the macOS app (`-derivedDataPath tmp/DerivedData`) | Run by the PR's CI (`.github/workflows/ci.yml`, `macos-26` runner). Watch the result with `gh pr checks <PR number> --watch`. For failures, read the log with `gh run view <run ID> --log-failed` |
+| `make test` | Unit tests of `PasteCheckCore` (`swift test`). The pure logic of the detection rules lives here | Run by the PR's CI. Finishes in seconds |
+| `make macos` | Installs a Release build to `/Applications/PasteCheck.app` | The entry point for the user to use the app day to day on their own Mac |
 | `make macos-debug` | Overwrites the same location with a Debug build (only when using operations that exist only in Debug. Afterwards, go back with `make macos`) | Same as above |
 
-### Checking screens (simtunnel)
+### Checking screens
 
-- Check the app's screens and behavior with simtunnel: launch the app on the desktop of a GitHub Actions macOS runner, and operate it and take screenshots from the local machine via WebDriverAgentMac. Launching the app locally is not the default. Even if an issue or a procedure has local-oriented steps such as `make macos`, that alone is not a reason to run locally
-- Push the branch first. The session builds the pushed tip of the `--ref` branch (`main` without `--ref`)
+- When using simtunnel (launches the app on the desktop of a GitHub Actions macOS runner, and operates it and takes screenshots from the local machine via WebDriverAgentMac): push the branch first. The session builds the pushed tip of the `--ref` branch (`main` without `--ref`)
 - Start: `SIMTUNNEL_REPO=bannzai/pastecheck SIMTUNNEL_WORKFLOW=macos-app-session.yml ~/ghq/github.com/bannzai/simtunnel/local/simtunnel up <session> --ref <branch> --wait` (runs `.github/workflows/macos-app-session.yml`). Operate and capture with `scripts/macos-wda.sh` of the `/macos-simtunnel` skill, and always judge the screen state by Reading the screenshot
 - Name the session `pastecheck-<worktree>-mac`. It becomes the tailnet hostname, so do not collide with sessions of other repositories
 - When done, run `simtunnel down <session>` with the same environment variables as `up` (the macOS runners are shared with CI)
 - Prerequisite: the Secrets `TS_OIDC_CLIENT_ID` / `TS_OIDC_AUDIENCE` are registered (`gh secret list -R bannzai/pastecheck`). While they are not registered, sessions fail at OIDC authentication. Registering them is user work (the "list of user tasks" issue)
 - The runners have no signing identity, so the project uses ad-hoc signing (`CODE_SIGN_IDENTITY = -`) in every configuration. Developer ID signing for distribution is used only in the release workflow (the signing row of `documents/PROJECT.md` "Technology stack and infrastructure decisions")
-- Launching locally is allowed only when the check cannot be done with WebDriverAgent operations (click, input, screenshot) (for example, intercepting Cmd+V needs the Accessibility permission, and on a runner the permission dialog cannot be answered), and when the operational conditions of the `/ios-simulator` skill Phase 1 apply (unpushed changes, not connected to the tailnet, the runner concurrency limit, and so on). Write the reason in the completion report
+- Checks that cannot be done with WebDriverAgent operations (click, input, screenshot) cannot be done on simtunnel. For example, intercepting Cmd+V needs the Accessibility permission, and on a runner the permission dialog cannot be answered
 - Values put on the clipboard for verification follow `.claude/rules/clipboard-content-handling.md` and must be obviously fake
 
-### Checking the public site (webtunnel)
+### Checking the public site
 
-- Check how `docs/` (introduction page, privacy policy, terms of use, support) is displayed with webtunnel: serve `docs/` on a GitHub Actions Linux runner and connect to the runner's Chromium over CDP from the local agent-browser. Do not default to a local browser
-- Start: `WEBTUNNEL_REPO=bannzai/pastecheck ~/ghq/github.com/bannzai/webtunnel/local/webtunnel up <session> --ref <branch> --wait` (runs `.github/workflows/browser-session.yml`). Get the IP to connect to with `local/webtunnel cdp <session>`, and operate it according to the `/webtunnel` skill. Name the session `pastecheck-<worktree>-web`
+- When using webtunnel to check how `docs/` (introduction page, privacy policy, terms of use, support) is displayed (serves `docs/` on a GitHub Actions Linux runner and connects to the runner's Chromium over CDP from the local agent-browser): start with `WEBTUNNEL_REPO=bannzai/pastecheck ~/ghq/github.com/bannzai/webtunnel/local/webtunnel up <session> --ref <branch> --wait` (runs `.github/workflows/browser-session.yml`). Get the IP to connect to with `local/webtunnel cdp <session>`, and operate it according to the `/webtunnel` skill. Name the session `pastecheck-<worktree>-web`
 - webtunnel can show only `index.html` (a static file). The legal pages (`privacy.md` and so on) are turned into HTML by GitHub Pages' Jekyll, so they are 404 on the runner's `http.server`. Check the legal pages at the public URL after merging into main
 - The public URL (after merging into main) is https://bannzai.github.io/pastecheck/ , and check the public URL with `verify-lp.sh` of the `/landing-page-builder` skill and `curl`
 
